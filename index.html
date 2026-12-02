@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task list behavior (MVP1)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --gray-0:#f8f9fa;
+    --gray-1:#f1f3f5;
+    --gray-2:#e9ecef;
+    --gray-6:#868e96;
+    --gray-7:#495057;
+    --gray-8:#343a40;
+    --gray-9:#212529;
+    --blue-0:#e7f5ff;
+    --blue-6:#228be6;
+    --white:#ffffff;
+    --radius-sm:4px;
+    --radius-md:8px;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; height:100%; }
+  body{
+    font-family:'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    color:var(--gray-9); background:var(--gray-1);
+    -webkit-font-smoothing:antialiased;
+  }
+  p{ margin:0; }
+  button{ font-family:inherit; }
+  .page{ min-height:100vh; padding:24px; display:flex; align-items:center; justify-content:center; }
+
+  .left-col{
+    width:339px; background:var(--white); border-radius:var(--radius-md);
+    padding:12px 12px 16px; display:flex; flex-direction:column; gap:8px;
+  }
+
+  .needs-you-label{ height:25px; padding:4px 8px 0; font-size:12px; line-height:18px; font-weight:500; color:var(--gray-6); }
+  .needs-you-row{ display:flex; align-items:center; gap:2px; height:32px; padding:0 8px 0 2px; }
+  .needs-you-row .text{ font-size:14px; line-height:20px; color:var(--gray-7); }
+
+  .icon-slot{ width:24px; height:24px; border-radius:1000px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .icon-slot svg{ display:block; flex-shrink:0; }
+
+  .task-list-header{ display:flex; align-items:center; gap:10px; padding:4px 8px; cursor:pointer; user-select:none; border-radius:var(--radius-sm); }
+  .task-list-header .title{ flex:1; font-size:14px; line-height:20px; color:var(--gray-9); }
+  .task-list-header .icon{ display:flex; transition:transform .15s ease; }
+  .task-list-header.collapsed .icon{ transform:scaleY(-1); }
+  .task-list-header:focus-visible{ outline:2px solid var(--blue-6); outline-offset:-2px; }
+
+  .task-items{ display:flex; flex-direction:column; gap:4px; }
+  .task-items[hidden]{ display:none; }
+
+  .stage{ display:flex; flex-direction:column; width:100%; }
+
+  /* Row */
+  .task-item{
+    display:flex; align-items:center; gap:12px; width:100%;
+    background:var(--white);                 /* non-interactive default */
+    border-radius:var(--radius-md); padding:4px 12px 4px 8px;
+    cursor:default;                          /* non-interactive: default cursor, no hover state */
+    transition:background .12s ease;
+  }
+  .task-item .main{
+    flex:1; display:flex; align-items:center; gap:8px; min-width:0;
+    background:none; border:0; padding:0; margin:0; font:inherit; color:inherit; text-align:left; cursor:inherit;
+  }
+  .task-item .main:focus-visible{ outline:none; }
+  .task-item .label{ flex:1; min-width:0; font-size:14px; line-height:20px; font-weight:500; color:var(--gray-8); }
+
+  /* Interactive: gray-0 → hover gray-1 → selected blue-0 */
+  .task-item.interactive{ background:var(--white); cursor:pointer; }   /* no default container; hover + selected still apply */
+  .task-item.interactive:hover{ background:var(--gray-1); }
+  .task-item.interactive.selected,
+  .task-item.interactive.selected:hover{ background:var(--blue-0); }
+  .task-item:has(.main:focus-visible){ outline:2px solid var(--blue-6); outline-offset:1px; }
+
+  /* Chevron (always an expand/collapse button) */
+  .chev{
+    display:flex; align-items:center; justify-content:center; flex-shrink:0;
+    width:24px; height:24px; margin-right:-4px; padding:0;
+    border:0; background:transparent; border-radius:var(--radius-sm);
+    cursor:pointer; transition:background .12s ease;
+  }
+  .task-item:not(.interactive) .chev:hover{ background:var(--gray-0); }  /* non-interactive: gray-0 */
+  .task-item.interactive .chev:hover{ background:var(--gray-2); }        /* interactive: gray-2 */
+  .chev:focus-visible{ outline:2px solid var(--blue-6); outline-offset:1px; }
+  .chev svg{ display:block; transition:transform .2s ease; }
+  .stage.expanded .chev svg{ transform:rotate(-90deg); }                 /* right → up when expanded */
+
+  /* Subtasks */
+  .subtask-wrap{ display:grid; grid-template-rows:0fr; transition:grid-template-rows .3s ease; }
+  .stage.expanded .subtask-wrap{ grid-template-rows:1fr; }
+  .subtask-list{ overflow:hidden; min-height:0; padding-left:33px; display:flex; flex-direction:column; }
+  .subtask-row{
+    display:flex; align-items:flex-start; gap:2px; min-height:32px; padding:4px 8px 4px 0;
+    opacity:0; transition:opacity .2s ease;
+  }
+  .stage.expanded .subtask-row{ opacity:1; transition-delay:.08s; }
+  .subtask-row .text{ font-size:14px; line-height:20px; color:var(--gray-7); padding-top:2px; }
+
+  /* Dynamic rows */
+  .subtask-row{ max-height:200px; overflow:hidden;
+    transition:opacity .2s ease, max-height .3s ease, min-height .3s ease, padding .3s ease; }
+  .subtask-row[hidden]{ display:none; }
+  .stage .subtask-row.is-hidden{
+    max-height:0 !important; min-height:0 !important; padding-top:0 !important; padding-bottom:0 !important; opacity:0 !important;
+  }
+  .subtask-row.new{ animation:rowIn .35s cubic-bezier(.2,.8,.2,1); }
+  @keyframes rowIn{
+    from{ opacity:0; transform:translateY(-10px); max-height:0; min-height:0; padding-top:0; padding-bottom:0; }
+    to{ opacity:1; transform:translateY(0); max-height:60px; min-height:32px; padding-top:4px; padding-bottom:4px; }
+  }
+  .icon-slot.loading svg{ animation:taskSpin .9s linear infinite, taskPulse .9s ease-in-out infinite; transform-origin:center; }
+  @keyframes taskSpin{ to{ transform:rotate(360deg); } }
+  @keyframes taskPulse{ 0%,100%{ opacity:1; } 50%{ opacity:.35; } }
+
+  /* Side panel (simulation controls) */
+  .icon-slot.pop svg{ animation:pop .4s cubic-bezier(.2,.8,.2,1); }
+  @keyframes pop{ 0%{ transform:scale(.55); opacity:.3; } 60%{ transform:scale(1.18); } 100%{ transform:scale(1); opacity:1; } }
+  .panel{ background:#fff; border:1px solid #dee2e6; border-radius:var(--radius-md); padding:16px; }
+  .panel-title{ font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--gray-6); margin-bottom:2px; }
+  .panel-desc{ font-size:13px; color:var(--gray-7); line-height:1.4; margin-bottom:12px; }
+  .panel-desc:last-child{ margin-bottom:0; }
+  .control-row{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .control-label{ font-size:12px; color:var(--gray-7); font-weight:500; }
+  .segmented{ display:flex; border:1px solid #dee2e6; border-radius:var(--radius-sm); overflow:hidden; }
+  .segmented button{ border:none; background:#fff; padding:5px 12px; font-size:13px; color:var(--gray-7); cursor:pointer; }
+  .segmented button.active{ background:var(--blue-6); color:#fff; }
+  .sim-btn{ border:1px solid #dee2e6; background:#fff; color:var(--gray-8); font-size:13px; padding:6px 10px; border-radius:var(--radius-sm); cursor:pointer; }
+  .sim-btn:hover:not(:disabled){ background:var(--gray-0); }
+  .sim-btn:disabled{ opacity:.5; cursor:default; }
+  .sim-note{ font-size:12px; color:var(--gray-6); margin-top:8px; line-height:1.4; }
+
+  @media (prefers-reduced-motion: reduce){ *{ transition:none !important; animation:none !important; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="left-col">
+    <div id="needsYou" hidden>
+      <div class="needs-you-label">Needs you (1)</div>
+      <div class="needs-you-row">
+        <span class="icon-slot" data-icon="flag14"></span>
+        <span class="text">PCP details are documented</span>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <div class="task-list-header" id="taskListHeader" role="button" tabindex="0" aria-expanded="true" aria-controls="taskItems">
+        <div class="title">Task list</div>
+        <span class="icon" data-icon="chevUp"></span>
+      </div>
+      <div class="task-items" id="taskItems"></div>
+    </div>
+  </aside>
+</div>
+
+<script>
+/* Icons: exact SVG markup exported from Figma (node 4587:73088 and System/Check 2163:5097) */
+const ICONS = {
+  circleCheck: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M9.99996 3.33268C6.31806 3.33268 3.33329 6.31745 3.33329 9.99935C3.33329 13.6812 6.31806 16.666 9.99996 16.666C13.6819 16.666 16.6666 13.6812 16.6666 9.99935C16.6666 6.31745 13.6819 3.33268 9.99996 3.33268ZM1.66663 9.99935C1.66663 5.39698 5.39759 1.66602 9.99996 1.66602C14.6023 1.66602 18.3333 5.39698 18.3333 9.99935C18.3333 14.6017 14.6023 18.3327 9.99996 18.3327C5.39759 18.3327 1.66663 14.6017 1.66663 9.99935ZM13.0892 7.74343C13.4147 8.06886 13.4147 8.5965 13.0892 8.92194L9.75588 12.2553C9.43044 12.5807 8.90281 12.5807 8.57737 12.2553L6.9107 10.5886C6.58527 10.2632 6.58527 9.73553 6.9107 9.41009C7.23614 9.08466 7.76378 9.08466 8.08921 9.41009L9.16663 10.4875L11.9107 7.74343C12.2361 7.41799 12.7638 7.41799 13.0892 7.74343Z" fill="#0CA678"/></svg>',
+  flag20: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M3.33337 4.16732C3.33337 3.70708 3.70647 3.33398 4.16671 3.33398H15.8334C16.1704 3.33398 16.4743 3.53702 16.6033 3.84841C16.7323 4.15981 16.661 4.51824 16.4226 4.75657L13.2619 7.91732L16.4226 11.0781C16.661 11.3164 16.7323 11.6748 16.6033 11.9862C16.4743 12.2976 16.1704 12.5007 15.8334 12.5007H5.00004V17.5007C5.00004 17.9609 4.62694 18.334 4.16671 18.334C3.70647 18.334 3.33337 17.9609 3.33337 17.5007V4.16732ZM5.00004 10.834H13.8215L11.4941 8.50657C11.1687 8.18114 11.1687 7.6535 11.4941 7.32806L13.8215 5.00065H5.00004V10.834Z" fill="#E8590C"/></svg>',
+  flag14: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M2.33337 2.91732C2.33337 2.59515 2.59454 2.33398 2.91671 2.33398H11.0834C11.3193 2.33398 11.532 2.47611 11.6223 2.69409C11.7126 2.91206 11.6627 3.16296 11.4959 3.3298L9.28333 5.54232L11.4959 7.75484C11.6627 7.92167 11.7126 8.17257 11.6223 8.39055C11.532 8.60853 11.3193 8.75065 11.0834 8.75065H3.50004V12.2507C3.50004 12.5728 3.23887 12.834 2.91671 12.834C2.59454 12.834 2.33337 12.5728 2.33337 12.2507V2.91732ZM3.50004 7.58398H9.67508L8.0459 5.9548C7.81809 5.72699 7.81809 5.35764 8.0459 5.12984L9.67508 3.50065H3.50004V7.58398Z" fill="#E8590C"/></svg>',
+  check14: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M12.0791 3.67085C12.307 3.89866 12.307 4.26801 12.0791 4.49581L6.24581 10.3291C6.01801 10.557 5.64866 10.557 5.42086 10.3291L2.50419 7.41248C2.27638 7.18467 2.27638 6.81533 2.50419 6.58752C2.73199 6.35972 3.10134 6.35972 3.32915 6.58752L5.83333 9.09171L11.2542 3.67085C11.482 3.44305 11.8513 3.44305 12.0791 3.67085Z" fill="#0CA678"/></svg>',
+  dotted20: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M9.99996 1.66602C10.4602 1.66602 10.8333 2.03911 10.8333 2.49935V2.50768C10.8333 2.96792 10.4602 3.34102 9.99996 3.34102C9.53972 3.34102 9.16663 2.96792 9.16663 2.50768V2.49935C9.16663 2.03911 9.53972 1.66602 9.99996 1.66602ZM6.24996 2.67432C6.7102 2.67432 7.08329 3.04741 7.08329 3.50765V3.51598C7.08329 3.97622 6.7102 4.34932 6.24996 4.34932C5.78972 4.34932 5.41663 3.97622 5.41663 3.51598V3.50765C5.41663 3.04741 5.78972 2.67432 6.24996 2.67432ZM13.75 2.67432C14.2102 2.67432 14.5833 3.04741 14.5833 3.50765V3.51598C14.5833 3.97622 14.2102 4.34932 13.75 4.34932C13.2897 4.34932 12.9166 3.97622 12.9166 3.51598V3.50765C12.9166 3.04741 13.2897 2.67432 13.75 2.67432ZM3.50826 5.41602C3.9685 5.41602 4.34159 5.78911 4.34159 6.24935V6.25768C4.34159 6.71792 3.9685 7.09102 3.50826 7.09102C3.04802 7.09102 2.67493 6.71792 2.67493 6.25768V6.24935C2.67493 5.78911 3.04802 5.41602 3.50826 5.41602ZM16.4917 5.41602C16.9519 5.41602 17.325 5.78911 17.325 6.24935V6.25768C17.325 6.71792 16.9519 7.09102 16.4917 7.09102C16.0314 7.09102 15.6583 6.71792 15.6583 6.25768V6.24935C15.6583 5.78911 16.0314 5.41602 16.4917 5.41602ZM2.49996 9.16602C2.9602 9.16602 3.33329 9.53911 3.33329 9.99935V10.0077C3.33329 10.4679 2.9602 10.841 2.49996 10.841C2.03972 10.841 1.66663 10.4679 1.66663 10.0077V9.99935C1.66663 9.53911 2.03972 9.16602 2.49996 9.16602ZM17.5 9.16602C17.9602 9.16602 18.3333 9.53911 18.3333 9.99935V10.0077C18.3333 10.4679 17.9602 10.841 17.5 10.841C17.0397 10.841 16.6666 10.4679 16.6666 10.0077V9.99935C16.6666 9.53911 17.0397 9.16602 17.5 9.16602ZM3.50826 12.916C3.9685 12.916 4.34159 13.2891 4.34159 13.7493V13.7577C4.34159 14.2179 3.9685 14.591 3.50826 14.591C3.04802 14.591 2.67493 14.2179 2.67493 13.7577V13.7493C2.67493 13.2891 3.04802 12.916 3.50826 12.916ZM16.4917 12.916C16.9519 12.916 17.325 13.2891 17.325 13.7493V13.7577C17.325 14.2179 16.9519 14.591 16.4917 14.591C16.0314 14.591 15.6583 14.2179 15.6583 13.7577V13.7493C15.6583 13.2891 16.0314 12.916 16.4917 12.916ZM6.24996 15.6577C6.7102 15.6577 7.08329 16.0308 7.08329 16.491V16.4994C7.08329 16.9596 6.7102 17.3327 6.24996 17.3327C5.78972 17.3327 5.41663 16.9596 5.41663 16.4994V16.491C5.41663 16.0308 5.78972 15.6577 6.24996 15.6577ZM13.75 15.6577C14.2102 15.6577 14.5833 16.0308 14.5833 16.491V16.4994C14.5833 16.9596 14.2102 17.3327 13.75 17.3327C13.2897 17.3327 12.9166 16.9596 12.9166 16.4994V16.491C12.9166 16.0308 13.2897 15.6577 13.75 15.6577ZM9.99996 16.666C10.4602 16.666 10.8333 17.0391 10.8333 17.4993V17.5077C10.8333 17.9679 10.4602 18.341 9.99996 18.341C9.53972 18.341 9.16663 17.9679 9.16663 17.5077V17.4993C9.16663 17.0391 9.53972 16.666 9.99996 16.666Z" fill="#868E96"/></svg>',
+  chevRight: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M5.52862 12.4708C5.78895 12.7311 6.21103 12.7311 6.47136 12.4708L10.471 8.47075C10.7314 8.2104 10.7314 7.78829 10.471 7.52795L6.47136 3.52795C6.21103 3.2676 5.78895 3.2676 5.52862 3.52795C5.26829 3.78829 5.26829 4.2104 5.52862 4.47075L9.05694 7.99935L5.52862 11.5279C5.26829 11.7883 5.26829 12.2104 5.52862 12.4708Z" fill="#212529"/><path fill-rule="evenodd" clip-rule="evenodd" d="M5.52862 12.4708C5.78895 12.7311 6.21103 12.7311 6.47136 12.4708L10.471 8.47075C10.7314 8.2104 10.7314 7.78829 10.471 7.52795L6.47136 3.52795C6.21103 3.2676 5.78895 3.2676 5.52862 3.52795C5.26829 3.78829 5.26829 4.2104 5.52862 4.47075L9.05694 7.99935L5.52862 11.5279C5.26829 11.7883 5.26829 12.2104 5.52862 12.4708Z" fill="black" fill-opacity="0.2"/></svg>',
+  chevUp: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M3.52864 10.4708C3.78899 10.7311 4.2111 10.7311 4.47144 10.4708L8.00004 6.94216L11.5286 10.4708C11.789 10.7311 12.2111 10.7311 12.4714 10.4708C12.7318 10.2104 12.7318 9.78829 12.4714 9.52794L8.47144 5.52794C8.21109 5.26759 7.78898 5.26759 7.52864 5.52794L3.52864 9.52794C3.26829 9.78829 3.26829 10.2104 3.52864 10.4708Z" fill="#212529"/><path fill-rule="evenodd" clip-rule="evenodd" d="M3.52864 10.4708C3.78899 10.7311 4.2111 10.7311 4.47144 10.4708L8.00004 6.94216L11.5286 10.4708C11.789 10.7311 12.2111 10.7311 12.4714 10.4708C12.7318 10.2104 12.7318 9.78829 12.4714 9.52794L8.47144 5.52794C8.21109 5.26759 7.78898 5.26759 7.52864 5.52794L3.52864 9.52794C3.26829 9.78829 3.26829 10.2104 3.52864 10.4708Z" fill="black" fill-opacity="0.2"/></svg>'
+};
+const pendingIcon14 = ICONS.dotted20.replace('width="20" height="20"', 'width="14" height="14"');
+
+/* Stages. interactive = row opens the stage; chevron ALWAYS expands/collapses subtasks. */
+const STAGES = [
+  { id:'prerequisites', label:'Case prerequisites', interactive:false, status:ICONS.dotted20,
+    subtasks:[ ['pending','Procedure codes added'], ['pending','Insurance plan, type identified'], ['pending','Eligibility check complete'] ] },
+  { id:'case-details', label:'Case details', interactive:true, status:ICONS.dotted20,
+    subtasks:[ ['pending','PCP details are documented',{issue:true}], ['pending','Diagnosis codes are documented'],
+               ['pending','Requesting & servicing provider are documented'], ['pending','Evidence of order in clinical note'],
+               ['pending','Documents attached'] ] },
+  { id:'submission', label:'Submission', interactive:false, status:ICONS.dotted20,
+    subtasks:[ ['pending','Submission route, method determined'], ['pending','Case transmitted'] ] },
+  { id:'payer-determination', label:'Payer determination', interactive:true, status:ICONS.dotted20,
+    subtasks:[ ['pending','Scheduled payer determination ran'], ['pending','Payer outcome received'] ] }
+];
+const SUB_ICON = { check:ICONS.check14, flag:ICONS.flag14, pending:pendingIcon14 };
+
+/* Render */
+document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = ICONS[el.dataset.icon]; });
+
+const list = document.getElementById('taskItems');
+list.innerHTML = STAGES.map(s => `
+  <div class="stage" data-stage="${s.id}" data-interactive="${s.interactive}">
+    <div class="task-item${s.interactive ? ' interactive' : ''}">
+      ${s.interactive
+        ? `<button type="button" class="main" aria-current="false"><span class="icon-slot">${s.status}</span><span class="label">${s.label}</span></button>`
+        : `<div class="main"><span class="icon-slot">${s.status}</span><span class="label">${s.label}</span></div>`}
+      <button type="button" class="chev" aria-expanded="false" aria-controls="sub-${s.id}" aria-label="Show ${s.label} details">${ICONS.chevRight}</button>
+    </div>
+    <div class="subtask-wrap" id="sub-${s.id}"><div class="subtask-list">
+      ${s.subtasks.map(([k,t,o]) => `<div class="subtask-row"${o && o.issue ? ' data-issue="1"' : ''}><span class="icon-slot">${SUB_ICON[k]}</span><span class="text">${t}</span></div>`).join('')}
+    </div></div>
+  </div>`).join('');
+
+/* Whole-list collapse */
+const header = document.getElementById('taskListHeader');
+function toggleList(){
+  const collapsed = header.classList.toggle('collapsed');
+  list.hidden = collapsed;
+  header.setAttribute('aria-expanded', String(!collapsed));
+}
+header.addEventListener('click', toggleList);
+header.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); toggleList(); } });
+
+/* Stage behavior */
+const stageEls = Array.from(document.querySelectorAll('.stage'));
+function selectStage(stage){
+  stageEls.forEach(s => {
+    const on = s === stage;
+    s.querySelector('.task-item').classList.toggle('selected', on);
+    const main = s.querySelector('button.main');
+    if (main) main.setAttribute('aria-current', on ? 'true' : 'false');
+  });
+}
+stageEls.forEach(stage => {
+  const row  = stage.querySelector('.task-item');
+  const chev = stage.querySelector('.chev');
+
+  // Chevron: expand/collapse on EVERY stage; never selects.
+  chev.addEventListener('click', e => {
+    e.stopPropagation();
+    const open = stage.classList.toggle('expanded');
+    chev.setAttribute('aria-expanded', String(open));
+  });
+
+  // Row: only interactive stages respond (select). Non-interactive rows do nothing.
+  if (stage.dataset.interactive === 'true'){
+    row.addEventListener('click', () => selectStage(stage));
+  }
+});
+
+/* ─────────── Live run + Conditional + Reactive ─────────── */
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const LOADING14 = pendingIcon14.replace('#868E96', '#228BE6');
+const LOADING20 = ICONS.dotted20.replace('#868E96', '#228BE6');
+const stageEl   = id => document.querySelector(`[data-stage="${id}"]`);
+const rowByKey  = k  => document.querySelector(`.subtask-row[data-key="${k}"]`);
+const presentRows = id => Array.from(stageEl(id).querySelectorAll('.subtask-row')).filter(r => !r.hidden && !r.classList.contains('is-hidden'));
+
+function setSlot(row, html, cls){
+  const slot = row.querySelector('.icon-slot');
+  slot.className = 'icon-slot' + (cls ? ' ' + cls : '');
+  slot.innerHTML = html;
+}
+function setRow(row, st){            // pending | loading | flag | done
+  if (st === 'pending') delete row.dataset.state; else row.dataset.state = st;
+  setSlot(row,
+    st === 'loading' ? LOADING14 : st === 'done' ? ICONS.check14 : st === 'flag' ? ICONS.flag14 : pendingIcon14,
+    st === 'loading' ? 'loading' : st === 'done' ? 'pop' : '');
+}
+function setStageStatus(id, st){     // pending | loading | flag | done
+  const stg = stageEl(id);
+  stg.dataset.status = st;
+  const slot = stg.querySelector('.task-item .icon-slot');
+  slot.className = 'icon-slot' + (st === 'loading' ? ' loading' : (st === 'done' || st === 'flag') ? ' pop' : '');
+  slot.innerHTML = st === 'loading' ? LOADING20 : st === 'done' ? ICONS.circleCheck : st === 'flag' ? ICONS.flag20 : ICONS.dotted20;
+}
+function setExpanded(id, open){
+  const stg = stageEl(id);
+  stg.classList.toggle('expanded', open);
+  stg.querySelector('.chev').setAttribute('aria-expanded', String(open));
+}
+function clearSelection(){
+  stageEls.forEach(s => {
+    s.querySelector('.task-item').classList.remove('selected');
+    const m = s.querySelector('button.main'); if (m) m.setAttribute('aria-current', 'false');
+  });
+}
+const needsYou = document.getElementById('needsYou');
+function setNeedsYou(text){
+  needsYou.hidden = !text;
+  if (text) needsYou.querySelector('.needs-you-row .text').textContent = text;
+}
+
+/* Live run: tasks complete one after another; a step can come back with an issue */
+let runId = 0;
+const taskDuration = () => 550 + Math.random() * 450;
+const rowLabel = row => row.querySelector('.text').textContent;
+
+function resetAll(){
+  STAGES.forEach(st => {
+    setStageStatus(st.id, 'pending');
+    setExpanded(st.id, false);
+    stageEl(st.id).querySelectorAll('.subtask-row').forEach(r => setRow(r, 'pending'));
+  });
+  clearSelection();
+  setNeedsYou(null);
+}
+
+async function processRow(row, alive){
+  setRow(row, 'loading');
+  await wait(taskDuration());
+  if (!alive()) return;
+  if (row.dataset.issue){            // this step comes back with an issue -> needs you
+    setRow(row, 'flag');
+    setNeedsYou(rowLabel(row));
+  } else {
+    setRow(row, 'done');
+  }
+}
+
+async function runLive(){
+  const id = ++runId;
+  const alive = () => id === runId;
+  resetAll();
+  await wait(700); if (!alive()) return;
+
+  for (let i = 0; i < STAGES.length; i++){
+    const st = STAGES[i];
+    setStageStatus(st.id, 'loading');
+    setExpanded(st.id, true);
+    if (st.interactive){ clearSelection(); selectStage(stageEl(st.id)); }
+    await wait(650); if (!alive()) return;
+
+    // tasks complete one after the other (a flagged step doesn't hold up the rest)
+    while (true){
+      const next = presentRows(st.id).find(r => !r.dataset.state);
+      if (!next) break;
+      await processRow(next, alive); if (!alive()) return;
+    }
+
+    // an unresolved issue: the stage is flagged instead of checked, and the case waits for the user
+    if (presentRows(st.id).some(r => r.dataset.state === 'flag')){
+      setStageStatus(st.id, 'flag');
+      return;
+    }
+
+    // all complete: flag the stage as checked, then move on
+    setStageStatus(st.id, 'done');
+    await wait(800); if (!alive()) return;
+    if (i < STAGES.length - 1){ setExpanded(st.id, false); await wait(350); if (!alive()) return; }
+  }
+}
+
+runLive();
+</script>
+</body>
+</html>
